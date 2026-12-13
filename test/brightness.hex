@@ -1,0 +1,17 @@
+50de # MUL R0, blockIdx, blockDim
+300f # ADD R0, R0, threadIdx
+7100 # LDR R1, [R0]
+92ce # CONST R2, 206
+6312 # DIV R3, R1, R2 (saturation flag)
+9432 # CONST R4, 50
+3514 # ADD R5, R1, R4 (wrapped sum)
+9601 # CONST R6, 1
+4663 # SUB R6, R6, R3 (keep wrapped sum)
+5556 # MUL R5, R5, R6
+97ff # CONST R7, 255
+5737 # MUL R7, R3, R7
+3557 # ADD R5, R5, R7
+9880 # CONST R8, 128
+3080 # ADD R0, R8, R0
+8005 # STR [R0], R5
+f000 # RET

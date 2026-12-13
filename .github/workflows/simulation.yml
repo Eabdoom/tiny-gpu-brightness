@@ -1,0 +1,46 @@
+name: tiny-gpu simulation
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install simulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          curl -fL -o "$RUNNER_TEMP/sv2v.zip" https://github.com/zachjs/sv2v/releases/download/v0.0.13/sv2v-Linux.zip
+          unzip -q "$RUNNER_TEMP/sv2v.zip" -d "$RUNNER_TEMP/sv2v"
+          find "$RUNNER_TEMP/sv2v" -type f -name sv2v -exec sudo install {} /usr/local/bin/sv2v \;
+          python -m pip install -r requirements.txt
+          iverilog -V
+          sv2v --version
+          python --version
+      - name: Run stock examples and brightness simulation
+        run: |
+          git clone https://github.com/adam-maj/tiny-gpu.git "$RUNNER_TEMP/tiny-gpu"
+          git -C "$RUNNER_TEMP/tiny-gpu" checkout --detach 02b6c2ce223f606051a6d3a35ca942fbb1dffde2
+          cp test/* "$RUNNER_TEMP/tiny-gpu/test/"
+          cd "$RUNNER_TEMP/tiny-gpu"
+          mkdir -p build
+          for target in matadd matmul brightness; do
+            make "test_${target}"
+            python -c "import xml.etree.ElementTree as E; root = E.parse('results.xml'); tests = root.findall('.//testcase'); assert len(tests) == (3 if '${target}' == 'brightness' else 1); assert all(test.find('failure') is None and test.find('error') is None and test.find('skipped') is None for test in tests)"
+            mv results.xml "build/${target}.xml"
+          done
+          cat build/brightness/benchmark.csv | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulation-results
+          path: |
+            ${{ runner.temp }}/tiny-gpu/build/*.xml
+            ${{ runner.temp }}/tiny-gpu/build/brightness/
