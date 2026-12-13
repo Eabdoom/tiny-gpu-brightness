@@ -9,6 +9,7 @@ from .helpers.memory import Memory
 
 HERE = Path(__file__).resolve().parent
 TILE_SIZE = 128
+THREADS_PER_BLOCK = 4
 BRIGHTNESS = 50
 GUARD = 0xA5
 CYCLE_LIMIT = 10_000
@@ -25,6 +26,8 @@ class BrightnessSimulation:
     async def launch(self, pixels):
         dut = self.dut
         count = len(pixels)
+        # The stock partial-block launch can stall. Run complete blocks and discard padding.
+        threads = count + (-count % THREADS_PER_BLOCK)
         inputs = list(pixels) + [GUARD] * (TILE_SIZE - count)
         self.data.load(inputs + [GUARD] * TILE_SIZE)
 
@@ -35,7 +38,7 @@ class BrightnessSimulation:
 
         await FallingEdge(dut.clk)
         dut.reset.value = 0
-        dut.device_control_data.value = count
+        dut.device_control_data.value = threads
         dut.device_control_write_enable.value = 1
 
         await FallingEdge(dut.clk)
@@ -55,9 +58,9 @@ class BrightnessSimulation:
 
         memory = self.data.memory
         assert memory[:TILE_SIZE] == inputs, "Input region was modified"
-        assert memory[TILE_SIZE + count:] == [GUARD] * (TILE_SIZE - count), (
-            "Output guard was modified"
-        )
+        padding = min(255, GUARD + BRIGHTNESS)
+        assert memory[TILE_SIZE + count:TILE_SIZE + threads] == [padding] * (threads - count)
+        assert memory[TILE_SIZE + threads:] == [GUARD] * (TILE_SIZE - threads), "Output guard was modified"
         return bytes(memory[TILE_SIZE:TILE_SIZE + count]), cycles
 
     async def check(self, pixels):

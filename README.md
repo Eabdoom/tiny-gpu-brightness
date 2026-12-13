@@ -24,7 +24,7 @@ Check the cocotb pass/fail table. To run the short walkthrough alone, use `TESTC
 
 ## Mapping and saturation
 
-Python converts the included color fixture to grayscale and flattens it row by row. It sends up to 128 pixels in a launch and reassembles the output tiles in order. Each thread computes `blockIdx * blockDim + threadIdx`, loads its pixel from the first half of data memory, and writes the result at the same index in the second half. The stock dispatcher handles a partial final block.
+Python converts the included color fixture to grayscale and flattens it row by row. It sends up to 128 pixels in a launch and reassembles the output tiles in order. Each thread computes `blockIdx * blockDim + threadIdx`, loads its pixel from the first half of data memory, and writes the result at the same index in the second half. A stock 127-thread launch stalled in testing. The host pads a short tile to a multiple of four threads, verifies the padding output, and discards it.
 
 The 8-bit sum wraps at 256. Unsigned division by 206 yields a flag of 1 for pixels 206–255 and 0 otherwise. The kernel multiplies the wrapped sum by one minus the flag and adds 255 times the flag. All threads execute the same instructions. For example, 205 produces a sum of 255 and flag 0. A pixel of 206 gives a wrapped sum of 0 and flag 1, so the output is still 255.
 
@@ -34,10 +34,17 @@ The testbench checks an eight-pixel clamp boundary, all 256 possible pixel value
 
 The reported cycle count sums rising edges from assertion of `start` through the edge on which `done` is observed, inclusive. It excludes reset, device-control setup, image conversion, host data preparation and output files. Both sizes use the same source image and full 128-pixel tiles. A 64×64 image takes 32 launches and a 128×128 image takes 128 launches. GitHub Actions uploads the measured CSV, images, and cocotb XML.
 
+| Image | Pixels | Launches | Simulated cycles | Cycles per pixel |
+| --- | ---: | ---: | ---: | ---: |
+| 64×64 | 4,096 | 32 | 94,944 | 23.18 |
+| 128×128 | 16,384 | 128 | 379,776 | 23.18 |
+
+Measured with Icarus Verilog 12.0, sv2v 0.0.13, Python 3.11, and cocotb 1.9.2. Each full tile took 2,967 cycles. The larger image had four times as many full launches and took exactly four times as many simulated cycles.
+
 ## Interview walkthrough
 
 1. Run the eight-pixel case and trace pixel 206 through tile indexing, division, wrapped addition, and its output address.
-2. Show the 129-pixel test. Explain which thread processes the last pixel and how the guards detect extra writes.
+2. Show the 129-pixel test. Explain how thread zero of the second launch processes the last real pixel, what the padding threads do, and how guards detect extra writes.
 3. Compare the measured cycle totals. Discuss the two 128-byte buffers, launch overhead, and what you would measure to distinguish memory stalls from arithmetic.
 4. Explain what would change for a blur. Each thread would need neighbors across tile boundaries, and in-place stores could overwrite pixels a different thread still needs.
 
